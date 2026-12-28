@@ -33,6 +33,8 @@ def main():
     parser.add_argument("output", type=Path, help="new .hlsl, .mlpackage or .mlmodelc")
     parser.add_argument("--width", type=int, help="Core ML input tile width")
     parser.add_argument("--height", type=int, help="Core ML input tile height")
+    parser.add_argument("--mpv-calibration", action="store_true",
+                        help="Apply the measured mpv GLSL phase gains to the final Core ML layer")
     args = parser.parse_args()
     out = args.output
     try:
@@ -41,6 +43,8 @@ def main():
         source = args.source.read_text(encoding="utf-8")
         name, compute, code = identify(source)
         if out.suffix == ".hlsl":
+            if args.mpv_calibration:
+                parser.error("--mpv-calibration only applies to Core ML")
             if args.width is not None or args.height is not None:
                 parser.error("Tile dimensions only apply to Core ML")
             if name not in CMP:
@@ -56,7 +60,7 @@ def main():
         if not w or not h or not (15 <= w <= 4096 and 15 <= h <= 2160):
             parser.error("Provide --width 15..4096 and --height 15..2160 for Core ML")
         from convert import make_model, ct
-        model = make_model(name, code, h, w)
+        model = make_model(name, code, h, w, mpv_calibration=args.mpv_calibration)
         out.parent.mkdir(parents=True, exist_ok=True)
         if out.suffix == ".mlpackage":
             model.save(str(out))

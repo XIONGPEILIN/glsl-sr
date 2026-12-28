@@ -54,8 +54,21 @@ def extract(name, code):
     return layers
 
 
-def make_model(name, code, height, width):
+# One gain per pixel-shuffle phase (TL, TR, BL, BR), fitted to a synthetic
+# limited-range gray chart on M6. See README for the calibration procedure.
+MPV_GAINS = {
+    "fsrcnnx": (0.9985427405, 0.9987995545, 0.9984468746, 0.9986031879),
+    "ani4k": (0.9989289262, 0.9989462801, 0.9992256033, 0.9990670542),
+    "anisd": (0.9993979639, 0.9991137101, 0.999308943, 0.9989928308),
+}
+
+
+def make_model(name, code, height, width, *, mpv_calibration=False):
     layers = extract(name, code)
+    if mpv_calibration:
+        weight, bias, slopes = layers[-1]
+        gain = np.array(MPV_GAINS[name], dtype=np.float32)
+        layers[-1] = (weight * gain[:, None, None, None], bias * gain, slopes)
     fsrcnn = name == "fsrcnnx"
 
     @mb.program(input_specs=[mb.TensorSpec(shape=(1, 1, height, width), dtype=types.fp16)],
