@@ -75,6 +75,9 @@ def make_model(name, code, height, width):
                 x = mb.prelu(x=x, alpha=slopes.astype(np.float16))
             elif not fsrcnn and 1 <= i <= 4:
                 x = mb.relu(x=x)
+        # ArtCNN clamps the final luma. FSRCNNX preserves overshoot.
+        if not fsrcnn:
+            x = mb.clip(x=x, alpha=np.float16(0), beta=np.float16(1))
         return mb.pixel_shuffle(x=x, upscale_factor=2, name="upscaled")
 
     return ct.convert(network, convert_to="mlprogram", minimum_deployment_target=ct.target.macOS15,

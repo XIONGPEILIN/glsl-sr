@@ -29,6 +29,32 @@ class Conversion(unittest.TestCase):
             self.assertIn("already exists", self.invoke(source, target, success=False))
             self.assertEqual(target.read_text(), "keep")
 
+    @unittest.skipUnless(sys.platform == "darwin" and os.environ.get("GLSL_DIR"),
+                         "Requires macOS and the original shaders")
+    def test_coreml_luma_range(self):
+        try:
+            from convert import ct, make_model, np
+        except ModuleNotFoundError as exc:
+            self.skipTest(str(exc))
+        # A hard edge produces out-of-range predictions before the final clamp.
+        luma = np.zeros((1, 1, 64, 64), dtype=np.float16)
+        luma[:, :, :, 32:] = 1
+        luma[:, :, :12, ::2] = 1
+        for name, (stem, _) in FILES.items():
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as temp:
+                src = Path(os.environ["GLSL_DIR"]) / (stem + ".glsl")
+                _, _, code = identify(src.read_text(encoding="utf-8"))
+                path = str(Path(temp) / "test.mlpackage")
+                make_model(name, code, 64, 64).save(path)
+                model = ct.models.MLModel(path, compute_units=ct.ComputeUnit.CPU_AND_NE)
+                out = model.predict({"luma": luma})["upscaled"]
+                self.assertEqual(out.shape, (1, 1, 128, 128))
+                if name == "fsrcnnx":
+                    self.assertLess(out.min(), 0)
+                    self.assertGreater(out.max(), 1)
+                else:
+                    self.assertEqual((out.min(), out.max()), (0, 1))
+
     @unittest.skipUnless(os.environ.get("GLSL_DIR"), "Set GLSL_DIR to the release files")
     def test_release_inputs(self):
         shaders = Path(os.environ["GLSL_DIR"])
