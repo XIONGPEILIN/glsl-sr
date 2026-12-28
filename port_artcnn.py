@@ -152,6 +152,11 @@ def replace_texel_fetch_robust(code):
                 pos_expr = re.sub(r'\*\s*float2\(1,\s*1\)', '', pos_expr)
                 pos_expr = re.sub(r'\+\s*float2\(0,\s*0\)', '', pos_expr)
 
+                # Clamp before channel packing so a border read keeps its channel.
+                pos_expr = pos_expr.replace(
+                    "(base + int2(x,y) - offset)",
+                    "clamp(int2(base) + int2(x,y) - offset, int2(0,0), int2(GetInputSize()) - 1)",
+                )
                 replacement = f"{tex_name}.Load(int3({pos_expr}, 0))"
                 code = code[:idx] + replacement + code[i:]
                 pos = idx + len(replacement)

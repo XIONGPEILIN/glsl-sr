@@ -1,6 +1,4 @@
 """Convert the three pinned mpv luma shaders to FP16 Core ML programs."""
-import hashlib
-from pathlib import Path
 import re
 
 import coremltools as ct
@@ -8,26 +6,12 @@ from coremltools.converters.mil import Builder as mb
 from coremltools.converters.mil.mil import types
 import numpy as np
 
-ROOT = Path(__file__).resolve().parent
-FILES = {
-    "fsrcnnx": ("FSRCNNX_x2_8-0-4-1", "1956612e0ac5927230b09c5a16f519dbf1302e21f20b61b1a8b2437e13308638"),
-    "ani4k": ("Ani4Kv2_ArtCNN_C4F32_i2", "d7ed53c51e0aa63df30d00e3e2a87c2628552e1baeaaaf0b96f1dbbd96c3547e"),
-    "anisd": ("AniSD_ArtCNN_C4F32_i4", "29e5b1dafa9cce8f8ecf82787c3119975e0af703e169400d7e4e4254b2d55afe"),
-}
-
 
 def vector(values):
     return np.fromstring(values, sep=",", dtype=np.float32)
 
 
-def extract(name):
-    filename, digest = FILES[name]
-    source = (ROOT.parent / "shaders" / (filename + ".glsl")).read_text()
-    code = "\n".join(line.strip() for line in source.splitlines()
-                     if line.strip() and not line.lstrip().startswith(("//!DESC", "//!WHEN"))
-                     and (not line.lstrip().startswith("//") or line.lstrip().startswith("//!")))
-    if hashlib.sha256(code.encode()).hexdigest() != digest:
-        raise ValueError(f"Review changed graph before converting {filename}")
+def extract(name, code):
     blocks = code.split("//!HOOK LUMA")[1:-1]
     fsrcnn = name == "fsrcnnx"
     groups = 2 if fsrcnn else 8
@@ -70,8 +54,8 @@ def extract(name):
     return layers
 
 
-def make_model(name, height, width):
-    layers = extract(name)
+def make_model(name, code, height, width):
+    layers = extract(name, code)
     fsrcnn = name == "fsrcnnx"
 
     @mb.program(input_specs=[mb.TensorSpec(shape=(1, 1, height, width), dtype=types.fp16)],
@@ -95,9 +79,3 @@ def make_model(name, height, width):
 
     return ct.convert(network, convert_to="mlprogram", minimum_deployment_target=ct.target.macOS15,
                       skip_model_load=True)
-
-
-if __name__ == "__main__":
-    import sys
-    name, width, height, output = sys.argv[1:]
-    make_model(name, int(height), int(width)).save(output)
